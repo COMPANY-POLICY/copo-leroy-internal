@@ -147,6 +147,18 @@
 
     .row { display: flex; gap: 8px; }
     .row > * { flex: 1; }
+    /* Adding is the one action. Fitting and clearing only appear once a
+       sequence exists, and they stay small so they don't read as three
+       equal buttons squeezed onto one line. */
+    #morphRow { display: flex; flex-direction: column; gap: 8px; }
+    #morphImg { width: 100%; }
+    .morph-actions { display: flex; align-items: center; gap: 6px; }
+    .morph-actions > span { margin-right: auto; color: var(--ink-muted);
+      font-variant-numeric: tabular-nums; }
+    .morph-actions button { flex: 0 0 auto; padding: 5px 10px; font-weight: 400;
+      color: var(--ink-muted); background: transparent; }
+    .morph-actions button:hover { color: var(--ink); background: var(--accent-soft);
+      border-color: var(--border); }
     button { display: inline-flex; align-items: center; justify-content: center; gap: 6px;
       padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-md);
       background: var(--bg-elevated); color: var(--ink); font-family: var(--font);
@@ -199,13 +211,13 @@
     <div class="tabpanel" id="tab-design" role="tabpanel">
     <h2>Panel</h2>
     <label><select id="preset">
-      <option value="1080x1350">1080 × 1350 portrait 4:5</option>
-      <option value="1080x1920">1080 × 1920 story 9:16</option>
-      <option value="1080x1080">1080 × 1080 square</option>
-      <option value="1200x1500">1200 × 1500 portrait 4:5 large</option>
-      <option value="1920x1080">1920 × 1080 landscape 16:9</option>
-      <option value="1400x1000">1400 × 1000 landscape panel</option>
-      <option value="1350x1800">1350 × 1800 18 × 24 print</option>
+      <option value="1080x1350">1080 × 1350</option>
+      <option value="1080x1920">1080 × 1920</option>
+      <option value="1080x1080">1080 × 1080</option>
+      <option value="1200x1500">1200 × 1500</option>
+      <option value="1920x1080">1920 × 1080</option>
+      <option value="1400x1000">1400 × 1000</option>
+      <option value="1350x1800">1350 × 1800</option>
       <option value="custom">custom…</option>
     </select></label>
     <div class="mini">
@@ -307,40 +319,37 @@
     </div>
 
     <div class="tabpanel" id="tab-motion" role="tabpanel" hidden>
-    <div class="row" id="motionTarget" style="margin-bottom:10px">
-      <button data-target="lace" data-on="true">Lace</button>
-      <button data-target="logo" data-on="false">Logo</button>
-    </div>
     <label><select id="motion">
-      <option value="branch">branch grows out from the middle along its arms</option>
-      <option value="gather">gather stitches fly in and settle into the shape</option>
-      <option value="weight">weight the faint parts go first, the dense last</option>
-      <option value="breathe">breathe opens and closes as one</option>
-      <option value="morph">morph one image into the next</option>
-      <option value="disintegrate">disintegrate the clean wordmark breaks down and comes back</option>
+      <option value="branch">grows from the center</option>
+      <option value="gather">stitches move into the pattern</option>
+      <option value="weight">faint parts appear first</option>
+      <option value="breathe">some stitches fade in and out</option>
+      <option value="morph">one picture into the next</option>
+      <option value="disintegrate">letters break apart, then return</option>
     </select></label>
     <label><select id="transition">
-      <option value="contract">contract from an even grid, nearest first</option>
-      <option value="corner">corner across, then down</option>
-      <option value="fall">fall down the column into place</option>
-      <option value="edges">edges in from the sides</option>
-      <option value="settle">settle the shortest move each can make</option>
-      <option value="swap">swap from anywhere on the grid</option>
+      <option value="contract">nearest stitch first</option>
+      <option value="corner">across, then down</option>
+      <option value="fall">drops into place</option>
+      <option value="edges">comes in from the sides</option>
+      <option value="settle">each stitch barely moves</option>
+      <option value="swap">stitches trade places</option>
     </select></label>
     <label id="lagRow"><span>Offset <b id="v-lag"></b></span>
       <input id="lag" type="range" min="0" max="6" step="0.25" value="0" /></label>
     <label><span>Steps <b id="v-steps"></b></span>
       <input id="steps" type="range" min="4" max="40" step="1" value="15" /></label>
-    <label id="flareRow"><span>Flare <b id="v-flare"></b></span>
-      <input id="flare" type="range" min="0" max="1.5" step="0.05" value="0.6" /></label>
     <label><span>Frames per second <b id="v-fps"></b></span>
       <input id="fps" type="range" min="2" max="24" step="1" value="8" /></label>
     <label><span id="amountLabel">Amount <b id="v-amount"></b></span>
       <input id="amount" type="range" min="0.05" max="1" step="0.05" value="0.4" /></label>
-    <div class="row" id="morphRow">
+    <div id="morphRow">
       <button id="morphImg">Add images…</button>
-      <button id="fitAll">Fit each</button>
-      <button id="clearMorphImg">Clear</button>
+      <div class="morph-actions" id="morphActions" hidden>
+        <span id="morphCount"></span>
+        <button id="fitAll" title="Fit each subject into the frame">Fit</button>
+        <button id="clearMorphImg">Clear</button>
+      </div>
     </div>
     <input type="file" id="fileB" accept="image/*" multiple hidden />
     <div id="seqList"></div>
@@ -467,8 +476,6 @@
     </select></label>
     <div id="lg-stat"></div>
     </div>
-
-    <div style="color:var(--dim); margin-top:8px" id="info">—</div>
   </aside>
   <div id="stageWrap">
     <canvas id="stage"></canvas>
@@ -497,14 +504,12 @@ for (const tab of document.querySelectorAll(".tabs [role=tab]")) {
       $(`tab-${t.dataset.tab}`).hidden = !on;
     }
     document.querySelector("aside").scrollTop = 0;
-    // Motion animates whichever piece you came from
-    if (tab.dataset.tab !== "motion") setTarget(tab.dataset.tab === "logo" ? "logo" : "lace");
-    else showStage();
+    // Motion is the lace only. The logo tab shows the logo on its own.
+    setTarget(tab.dataset.tab === "logo" ? "logo" : "lace");
     $("laceExport").hidden = tab.dataset.tab !== "design";
     $("logoExport").hidden = tab.dataset.tab !== "logo";
   });
 }
-for (const b of $("motionTarget").children) b.addEventListener("click", () => setTarget(b.dataset.target));
 
 // The logo is a separate piece of work with its own canvas, so showing it
 // swaps the stage, and puts away what only applies to the lace.
@@ -531,7 +536,6 @@ async function setTarget(t) {
     }
   }
   target = t;
-  for (const b of $("motionTarget").children) b.dataset.on = String(b.dataset.target === t);
   if (t === "logo") {
     logoLoaded ??= import(`./logo.js?t=${Date.now()}`); // built the first time it is asked for
     logoMod = await logoLoaded;
@@ -543,7 +547,6 @@ function showStage() {
   const logo = target === "logo" && $("tab-design").hidden;
   $("logoStage").hidden = !logo;
   stage.hidden = logo;
-  $("info").hidden = logo;
 }
 
 // The working palette, off the studio sheet and nothing besides — fixed
@@ -732,16 +735,6 @@ function build() {
   branched = null;
   pairCache.clear();
   window.__grid = grid; // dev hook, alongside __S / __build / __draw
-  const rows = grid.rows;
-  const usingImage = S.source !== "motif" && S.image;
-  const what = seqGrids.length
-    ? `${seqGrids.length} image${seqGrids.length > 1 ? "s" : ""}`
-    : usingImage ? (S.source === "imageLace" ? "image laced" : "image") : `seed ${S.seed}`;
-  // the page's own date, so it is obvious at a glance whether this is the
-  // current build or something the browser kept
-  const built = new Date(document.lastModified);
-  const stamp = `${String(built.getHours()).padStart(2, "0")}:${String(built.getMinutes()).padStart(2, "0")}`;
-  $("info").textContent = `${S.cols} × ${rows} stitches · ${S.symmetry} · ${what} · build ${stamp}`;
   anim.morphB = null; // the far end of a morph belongs to the seed that just changed
   draw();
 }
@@ -1294,10 +1287,8 @@ function motionRows() {
   const dis = $("motion").querySelector('[value="disintegrate"]');
   dis.hidden = dis.disabled = !logo;
   if (!logo && S.motion === "disintegrate") { S.motion = "branch"; $("motion").value = "branch"; amountLabel(); }
-  for (const id of ["flareRow", "morphRow", "seqList"]) $(id).hidden = logo;
+  for (const id of ["morphRow", "seqList"]) $(id).hidden = logo;
   $("lagRow").hidden = !["branch", "gather", "morph", "disintegrate"].includes(S.motion);
-  // Flare sets how far the dots blow on disintegrate, so it shows there too
-  $("flareRow").hidden = logo ? S.motion !== "disintegrate" : false;
 }
 
 function frameFor(n) {
@@ -1468,7 +1459,7 @@ new ResizeObserver(fit).observe($("stageWrap"));
 // grid/ink params only need a redraw; motif params need the motif again
 const f2 = (v) => v.toFixed(2);
 const SLIDERS = [
-  ["fps", "fps", true], ["amount", "amount", true, f2], ["flare", "flare", true, f2],
+  ["fps", "fps", true], ["amount", "amount", true, f2],
   ["steps", "steps", true], ["lag", "lag", true, (v) => v.toFixed(2) + "s"],
   ["cols", "cols", false], ["gap", "gap", true, f2], 
   ["soft", "soft", true, f2], ["swell", "swell", true, f2],
@@ -1523,7 +1514,7 @@ function syncControls() {
 }
 
 // a seed is only worth having if you can get back to it
-const HASH_KEYS = ["seed", "symmetry", "repeat", "source", "invert", "zoom", "read", "motion", "lag", "fps", "amount", "flare", "steps", "transition", "stems", "spread", "leafiness",
+const HASH_KEYS = ["seed", "symmetry", "repeat", "source", "invert", "zoom", "read", "motion", "lag", "fps", "amount", "steps", "transition", "stems", "spread", "leafiness",
   "medallion", "petals", "cols", "gap", "dither", "threshold",
   "contrast", "border", "riso", "bg", "ink", "alpha", "w", "h", "soft", "swell", "scatter", "vary", "offset", "grain", "mottle", "speckle"];
 let hashLock = false;
@@ -1777,8 +1768,9 @@ function renderSeq() {
 
 function seqLabel() {
   const n = S.seq.length;
-  $("morphImg").dataset.on = String(n > 0);
-  $("morphImg").textContent = n ? `${n} image${n > 1 ? "s" : ""} — add more…` : "Add images…";
+  $("morphActions").hidden = n === 0;
+  $("morphCount").textContent = n === 1 ? "1 image" : `${n} images`;
+  $("morphImg").textContent = n ? "Add more…" : "Add images…";
 }
 $("fileB").addEventListener("change", async (e) => {
   const files = [...e.target.files].filter((f) => f.type.startsWith("image/"));
