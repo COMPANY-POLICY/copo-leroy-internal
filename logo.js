@@ -608,11 +608,7 @@ const PRESETS = {
   // dots trace the contour of the form and the interior stays open
   contour:  {core:0, solid:0,  grad:30, outw:100, spray:70,  swirl:120,
              scale:40, ink:70,  grain:55, dotpx:2, n:600, dx:0,  dy:0,
-             inkc:'#fff278', bgc:'#403b12'},   // the studio's yellow on dark olive
-  // the letterform reads solid, with spray coming off it
-  wordmark: {core:0, solid:45, grad:65, outw:60,  spray:127, swirl:160,
-             scale:59, ink:163, grain:41, dotpx:2, n:900, dx:7,  dy:32,
-             inkc:'#181818', bgc:'#ffffff'}
+             inkc:'#fff278', bgc:'#403b12'}    // the studio's yellow on dark olive
 };
 function applyPreset(name){
   const p = PRESETS[name];
