@@ -110,7 +110,6 @@
     #lg-c { display: block; box-shadow: var(--shadow); }
     input[type=text] { width: 100%; padding: 6px 8px; border: 1px solid var(--border);
       border-radius: 6px; background: var(--bg-elevated); color: var(--ink); font: inherit; }
-    #lg-stat { margin-top: 8px; color: var(--ink-muted); }
     @font-face { font-family: 'Garara Italic'; src: url('fonts/Garara-Italic.woff2') format('woff2'); }
     @font-face { font-family: 'Neue Haas Grotesk Roman'; src: url('fonts/NeueHaasGroteskDisplay-55Roman.otf'); }
     @font-face { font-family: 'Neue Haas Grotesk Bold'; src: url('fonts/NeueHaasGroteskDisplay-75Bold.otf'); }
@@ -325,7 +324,13 @@
       <option value="weight">faint parts appear first</option>
       <option value="breathe">some stitches fade in and out</option>
       <option value="morph">one picture into the next</option>
+      <option value="breakup">clean letters break apart, and stay</option>
       <option value="disintegrate">letters break apart, then return</option>
+      <option value="bloom">intro: swells open from the heart (2.2s)</option>
+      <option value="sweep">intro: rises in across the mark (2s)</option>
+      <option value="converge">intro: flies in and lands (2.6s)</option>
+      <option value="focus">intro: pulls into focus (2.2s)</option>
+      <option value="ripple">sting: one ripple through the logo (1.8s)</option>
     </select></label>
     <label><select id="transition">
       <option value="contract">nearest stitch first</option>
@@ -355,6 +360,7 @@
     <div id="seqList"></div>
     <div class="row" style="margin-top:6px">
       <button id="play">Play</button>
+      <button class="record" data-secs="3">Record 3s</button>
       <button class="record" data-secs="5">Record 5s</button>
       <button class="record" data-secs="10">Record 10s</button>
     </div>
@@ -389,6 +395,7 @@
     <label><span>Padding <b id="lg-vPad"></b></span>
       <input type="range" id="lg-pad" min="0" max="60" value="18" /></label>
     <label><span>Ink is</span><select id="lg-imgink">
+      <option value="exact">its own dots, kept exactly as drawn</option>
       <option value="dark">dark pixels</option>
       <option value="light">light pixels</option>
       <option value="opaque">opaque areas</option>
@@ -432,12 +439,6 @@
         <button id="lg-rand" style="flex:0 0 auto">Shuffle</button>
       </div>
     </label>
-    <label><select id="lg-mode">
-      <option value="all">letters and escaping spray full field</option>
-      <option value="in">inside only the letters are the particles</option>
-      <option value="out">outside only shape knocked out</option>
-      <option value="both">solid shape and spray</option>
-    </select></label>
     <label><span>Particles (k) <b id="lg-vN"></b></span>
       <input type="range" id="lg-n" min="20" max="900" value="900" /></label>
     <label><span>Spray distance <b id="lg-vSpray"></b></span>
@@ -450,8 +451,6 @@
       <input type="range" id="lg-dx" min="-150" max="150" value="7" /></label>
     <label><span>Drift Y <b id="lg-vDy"></b></span>
       <input type="range" id="lg-dy" min="-100" max="100" value="32" /></label>
-    <label><span>Edge bias <b id="lg-vEdge"></b></span>
-      <input type="range" id="lg-edge" min="0" max="100" value="12" /></label>
     <label><span>Core <b id="lg-vCore"></b></span>
       <input type="range" id="lg-core" min="0" max="100" value="0" /></label>
 
@@ -467,14 +466,13 @@
     <label><span>Letter solidity <b id="lg-vSolid"></b></span>
       <input type="range" id="lg-solid" min="0" max="100" value="45" /></label>
     <label><span>Distress gradient <b id="lg-vGrad"></b></span>
-      <input type="range" id="lg-grad" min="0" max="100" value="65" /></label>
-    <label><span>Gradient direction</span><select id="lg-graddir">
-      <option value="lr">clean left → distressed right</option>
-      <option value="rl">clean right → distressed left</option>
-      <option value="tb">clean top → distressed bottom</option>
-      <option value="bt">clean bottom → distressed top</option>
+      <input type="range" id="lg-grad" min="0" max="100" value="85" /></label>
+    <label><span>Distress direction</span><select id="lg-graddir">
+      <option value="lr">Left to right</option>
+      <option value="rl">Right to left</option>
+      <option value="tb">Top to bottom</option>
+      <option value="bt">Bottom to top</option>
     </select></label>
-    <div id="lg-stat"></div>
     </div>
   </aside>
   <div id="stageWrap">
@@ -504,8 +502,10 @@ for (const tab of document.querySelectorAll(".tabs [role=tab]")) {
       $(`tab-${t.dataset.tab}`).hidden = !on;
     }
     document.querySelector("aside").scrollTop = 0;
-    // Motion is the lace only. The logo tab shows the logo on its own.
-    setTarget(tab.dataset.tab === "logo" ? "logo" : "lace");
+    // Design is the lace and Logo is the logo. Motion animates whichever of
+    // the two was open last, so the logo can be played and recorded too.
+    if (tab.dataset.tab !== "motion") setTarget(tab.dataset.tab === "logo" ? "logo" : "lace");
+    else showStage();
     $("laceExport").hidden = tab.dataset.tab !== "design";
     $("logoExport").hidden = tab.dataset.tab !== "logo";
   });
@@ -520,7 +520,7 @@ let target = "lace", logoMod = null;
 const MOTION_KEYS = ["motion", "transition", "lag", "steps", "flare", "fps", "amount"];
 const motionFor = {
   lace: null, // whatever the lace had, taken when the logo is first shown
-  logo: { motion: "disintegrate", transition: "corner", lag: 0.25, steps: 15, flare: 0.6, fps: 15, amount: 0.4 },
+  logo: { motion: "breakup", transition: "corner", lag: 0.25, steps: 15, flare: 0.6, fps: 15, amount: 0.4 },
 };
 async function setTarget(t) {
   if (t !== target) {
@@ -1274,6 +1274,10 @@ function frameAt(n) {
   return f ? { ...f, tick: n } : (S.offset > 0 ? { tick: n } : null);
 }
 
+// motions the lace has nothing to play: they need the clean letters, or are
+// the logo's short reveals
+const LOGO_ONLY = ["disintegrate", "breakup", "bloom", "sweep", "converge", "focus", "ripple"];
+const INTRO = ["bloom", "sweep", "converge", "focus", "ripple"];
 // Offset is in seconds, so it holds its length when the frame rate changes
 const lagFrames = () => Math.round(S.lag * Math.max(1, S.fps));
 // only the motions that walk stitches in have a second wave to hold back
@@ -1284,11 +1288,13 @@ function motionRows() {
   morph.hidden = morph.disabled = logo;
   if (logo && S.motion === "morph") { S.motion = "branch"; $("motion").value = "branch"; amountLabel(); }
   // and disintegrate is the logo's own: the lace has no clean version to break from
-  const dis = $("motion").querySelector('[value="disintegrate"]');
-  dis.hidden = dis.disabled = !logo;
-  if (!logo && S.motion === "disintegrate") { S.motion = "branch"; $("motion").value = "branch"; amountLabel(); }
+  for (const v of LOGO_ONLY) {
+    const dis = $("motion").querySelector(`[value="${v}"]`);
+    dis.hidden = dis.disabled = !logo;
+  }
+  if (!logo && LOGO_ONLY.includes(S.motion)) { S.motion = "branch"; $("motion").value = "branch"; amountLabel(); }
   for (const id of ["morphRow", "seqList"]) $(id).hidden = logo;
-  $("lagRow").hidden = !["branch", "gather", "morph", "disintegrate"].includes(S.motion);
+  $("lagRow").hidden = !["branch", "gather", "morph", "disintegrate", "breakup"].includes(S.motion);
 }
 
 function frameFor(n) {
@@ -1561,8 +1567,9 @@ $("source").addEventListener("change", (e) => {
 $("read").addEventListener("change", (e) => { S.read = e.target.value; build(); writeHash(); });
 // Amount means different things per mode, so the label says which
 function amountLabel() {
-  $("amountLabel").innerHTML = S.motion === "morph" || S.motion === "disintegrate"
+  $("amountLabel").innerHTML = S.motion === "morph" || S.motion === "disintegrate" || S.motion === "breakup"
     ? `Hold each <b id="v-amount">${(0.4 + S.amount * 3).toFixed(1)}s</b>`
+    : INTRO.includes(S.motion) ? `Stagger <b id="v-amount">${S.amount.toFixed(2)}</b>`
     : `Amount <b id="v-amount">${S.amount.toFixed(2)}</b>`;
 }
 $("amount").addEventListener("input", amountLabel);
@@ -1579,6 +1586,11 @@ $("transition").addEventListener("change", (e) => {
 });
 $("motion").addEventListener("change", (e) => {
   S.motion = e.target.value;
+  // the short reveals are timed in seconds and meant to glide, not step
+  if (INTRO.includes(S.motion) && S.fps < 24) {
+    $("fps").value = 24;
+    $("fps").dispatchEvent(new Event("input"));
+  }
   motionRows();
   amountLabel();
   stopMotion();

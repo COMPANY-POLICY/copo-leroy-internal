@@ -92,6 +92,81 @@ function advances(gx, word, fam, fit, wide, track){
   return {adv, total};
 }
 
+// Sets `word` and fits it over `target` (a W x H 0/1 map of where the letters
+// roughly are), returning the fitted letters as a W x H 0/1 map — or null if
+// either is empty. Fitted by overlap (intersection over union), worked at a
+// quarter size for speed and drawn at full size once the fit is known.
+function fitTypeOver(target, W, H, word, fam, track){
+  const bounds = (m, w, h) => {
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++) if(m[y*w+x]){
+      if(x < x0) x0 = x; if(x > x1) x1 = x; if(y < y0) y0 = y; if(y > y1) y1 = y;
+    }
+    return x1 < 0 ? null : [x0, y0, x1 + 1, y1 + 1];
+  };
+  const tb = bounds(target, W, H);
+  if(!tb) return null;
+
+  // the word, set large on its own sheet and cropped to its ink
+  const sh = document.createElement('canvas'); sh.width = 4000; sh.height = 1200;
+  const sx = sh.getContext('2d', {willReadFrequently:true});
+  sx.fillStyle = '#fff'; sx.fillRect(0, 0, sh.width, sh.height); sx.fillStyle = '#000';
+  const fit = fitWord(sx, word, fam, 600, 1);
+  const a = advances(sx, word, fam, fit, 1, track);
+  let pen = 200;
+  for(let i=0;i<word.length;i++){
+    if(!/\s/.test(word[i])) drawGlyphPen(sx, word[i], fam, fit, pen, 600, 1);
+    pen += a.adv[i] + track;
+  }
+  const sd = sx.getImageData(0, 0, sh.width, sh.height).data, sm = new Uint8Array(sh.width*sh.height);
+  for(let i=0;i<sm.length;i++) sm[i] = sd[i*4] < 128 ? 1 : 0;
+  const gb = bounds(sm, sh.width, sh.height);
+  if(!gb) return null;
+  const glyph = document.createElement('canvas');
+  glyph.width = gb[2] - gb[0]; glyph.height = gb[3] - gb[1];
+  glyph.getContext('2d').drawImage(sh, gb[0], gb[1], glyph.width, glyph.height, 0, 0, glyph.width, glyph.height);
+
+  // place [x, y, w, h] of the word's ink box, in full-size pixels
+  const draw = (cv, k, p) => {
+    const c = cv.getContext('2d', {willReadFrequently:true});
+    c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height);
+    c.drawImage(glyph, p[0]*k, p[1]*k, p[2]*k, p[3]*k);
+    const d = c.getImageData(0, 0, cv.width, cv.height).data, m = new Uint8Array(cv.width*cv.height);
+    for(let i=0;i<m.length;i++) m[i] = d[i*4] < 128 ? 1 : 0;
+    return m;
+  };
+  const Q = 4, qw = Math.ceil(W/Q), qh = Math.ceil(H/Q);
+  const tq = new Uint8Array(qw*qh);
+  for(let y=0;y<qh;y++) for(let x=0;x<qw;x++) tq[y*qw+x] = target[Math.min(H-1, y*Q+1)*W + Math.min(W-1, x*Q+1)];
+  const small = document.createElement('canvas'); small.width = qw; small.height = qh;
+  const score = (p) => {
+    const m = draw(small, 1/Q, p);
+    let both = 0, any = 0;
+    for(let i=0;i<m.length;i++){ both += m[i] & tq[i]; any += m[i] | tq[i]; }
+    return any ? both/any : 0;
+  };
+
+  let p = [tb[0], tb[1], tb[2] - tb[0], tb[3] - tb[1]], best = score(p);
+  for(let step = 0.04; step > 0.003; step /= 2){
+    let moved = true;
+    while(moved){
+      moved = false;
+      const dx = p[2]*step, dy = p[3]*step;
+      for(const q of [
+        [p[0]+dx, p[1], p[2], p[3]], [p[0]-dx, p[1], p[2], p[3]],
+        [p[0], p[1]+dy, p[2], p[3]], [p[0], p[1]-dy, p[2], p[3]],
+        [p[0]-dx/2, p[1], p[2]+dx, p[3]], [p[0]+dx/2, p[1], p[2]-dx, p[3]],   // wider / narrower
+        [p[0], p[1]-dy/2, p[2], p[3]+dy], [p[0], p[1]+dy/2, p[2], p[3]-dy],   // taller / shorter
+      ]){
+        const s = score(q);
+        if(s > best + 1e-4){ best = s; p = q; moved = true; }
+      }
+    }
+  }
+  const full = document.createElement('canvas'); full.width = W; full.height = H;
+  return draw(full, 1, p);
+}
+
 // Takes the inked area of `from` (type set somewhere roomy), scales it down
 // (never up) to sit inside the margins of gx, and places it there: centred on
 // the height, across by the alignment, then shifted by (sx, sy).
@@ -183,7 +258,7 @@ function render(){
   const FSCALE = +$('scale').value;
   const DX     = +$('dx').value/100;
   const DY     = +$('dy').value/100;
-  const EDGEB  = +$('edge').value/100;
+  const EDGEB  = 0.5;                      // half the particles start at the letter edges, half inside
   const CORE   = +$('core').value/100;
   const INK    = +$('ink').value/100;
   const GRAIN  = +$('grain').value/100;
@@ -192,7 +267,7 @@ function render(){
   const FILL   = 1;   // set as large as it comes; fitInk brings it inside the margin
   const TRACK  = +$('track').value;
   const ALIGN  = $('align').value;
-  const MODE   = $('mode').value;          // 'all' | 'in' | 'out' | 'both'
+  const MODE   = 'all';                    // letters and escaping spray, over the full field
   const OUTW   = +$('outw').value/100;     // how strongly the escaped cloud reads
   const SOLID  = +$('solid').value/100;    // lifts ink inside the shape toward solid
   const GRAD   = +$('grad').value/100;     // how hard the distress ramps across the piece
@@ -208,7 +283,9 @@ function render(){
 
   let W, H, iw = 0, ih = 0, P = 0;
   if(useImg){                                  // frame the artwork, with room to spray
-    const k = 1800/Math.max(IMG.width, IMG.height);   // small art is scaled up so the stipple has room
+    // small art is scaled up so the stipple has room — but dots kept as drawn
+    // stay at the picture's own pixels, which is both exact and far lighter
+    const k = IMGINK === 'exact' ? 1 : 1800/Math.max(IMG.width, IMG.height);
     iw = Math.round(IMG.width*k); ih = Math.round(IMG.height*k);
     P  = Math.round(Math.max(iw,ih) * (+$('pad').value/100));
     W  = iw + 2*P; H = ih + 2*P;
@@ -280,7 +357,7 @@ function render(){
     const lum = src[q]*0.299 + src[q+1]*0.587 + src[q+2]*0.114;
     let ink;
     if(!useImg)                      ink = lum < 128;              // black type on white
-    else if(IMGINK === 'dark')       ink = al >= 128 && lum <  THR;
+    else if(IMGINK === 'dark' || IMGINK === 'exact') ink = al >= 128 && lum < THR;
     else if(IMGINK === 'light')      ink = al >= 128 && lum >  THR;
     else if(IMGINK === 'opaque')     ink = al >= THR;
     else                             ink = al <  THR;              // the knocked-out areas
@@ -291,6 +368,36 @@ function render(){
     for(let y=0;y<H;y++) for(let x=0;x<W;x++){
       if(x < P || y < P || x >= P+iw || y >= P+ih) mask[y*W+x] = 0;
     }
+  }
+
+  // Artwork that is already stippled (an export of this tool, say) is kept dot
+  // for dot rather than sprayed a second time. What it was before it broke up
+  // is read off it: where its dots crowd together is letter, where they thin
+  // out is spray — so the clean letters are the dense parts, smoothed.
+  const EXACT = useImg && IMGINK === 'exact';
+  let drawn = null;
+  if(EXACT){
+    drawn = mask.slice();
+    const r = Math.max(3, Math.round(Math.min(iw, ih)*0.018));
+    const I = new Float64Array((W+1)*(H+1));       // summed area, for an even blur
+    for(let y=0;y<H;y++){
+      let row = 0;
+      for(let x=0;x<W;x++){ row += drawn[y*W+x]; I[(y+1)*(W+1)+x+1] = I[y*(W+1)+x+1] + row; }
+    }
+    for(let y=0;y<H;y++){
+      const y0 = Math.max(0, y-r), y1 = Math.min(H, y+r+1);
+      for(let x=0;x<W;x++){
+        const x0 = Math.max(0, x-r), x1 = Math.min(W, x+r+1);
+        const s = I[y1*(W+1)+x1] - I[y0*(W+1)+x1] - I[y1*(W+1)+x0] + I[y0*(W+1)+x0];
+        mask[y*W+x] = s/((x1-x0)*(y1-y0)) > 0.5 ? 1 : 0;
+      }
+    }
+    // The dense parts are only roughly the letters, so the word is set in the
+    // real face and fitted over them: placed on their bounds, then moved,
+    // scaled and widened a step at a time while it covers them better. What
+    // the clean frame shows is then the actual letterforms.
+    const typed = fitTypeOver(mask, W, H, word, FAM, TRACK);
+    if(typed) mask.set(typed);
   }
 
   /* --- 2. seed lists --- */
@@ -341,6 +448,30 @@ function render(){
                          : GDIR === 'rl' ? 1 - x/W
                          : GDIR === 'tb' ? y/H
                          :                 1 - y/H;
+
+  if(EXACT){
+    // the artwork's own dots, one mark per DOT x DOT cell, at the centre of
+    // the ink inside it and sized to its area — at 1-2px that is the picture
+    const cw = Math.ceil(W/DOT), chh = Math.ceil(H/DOT);
+    const cells = new Uint8Array(cw*chh), cellN = new Uint8Array(cw*chh);
+    const cellX = new Float32Array(cw*chh), cellY = new Float32Array(cw*chh);
+    for(let cy=0;cy<chh;cy++) for(let cx=0;cx<cw;cx++){
+      let n = 0, sx = 0, sy = 0, all = 0;
+      for(let y=cy*DOT;y<Math.min(H,(cy+1)*DOT);y++) for(let x=cx*DOT;x<Math.min(W,(cx+1)*DOT);x++){
+        all++;
+        if(drawn[y*W+x]){ n++; sx += x+0.5; sy += y+0.5; }
+      }
+      const ci = cy*cw+cx;
+      if(!n) continue;
+      cells[ci] = n === all && all === DOT*DOT ? 1 : 2;
+      cellN[ci] = Math.min(255, n); cellX[ci] = sx/n; cellY[ci] = sy/n;
+    }
+    LAST = {W,H,bits:drawn,mask,cells,cellN,cellX,cellY,cw,ch:chh,dot:DOT,mode:MODE,
+            flowAt, gradAt, spray:SPRAY};
+    paint(ctx, $('alpha').checked);
+    cv.classList.toggle('alpha', $('alpha').checked);
+    return;
+  }
 
   /* --- 4. advect particles --- */
   const dens = new Float32Array(W*H);
@@ -443,9 +574,6 @@ function render(){
           flowAt, gradAt, spray:SPRAY};
   paint(ctx, $('alpha').checked);         // the same primitives the SVG will use
   cv.classList.toggle('alpha', $('alpha').checked);
-
-  let dotCells = 0; for(let i=0;i<cells.length;i++) if(cells[i]) dotCells++;
-  $('stat').textContent = `${W}×${H} at ${Math.round(cv.clientWidth/W*100)}% · ${(NP/1000)|0}k particles · ${dotCells.toLocaleString()} dots · ${useImg ? 'image' : FAM} · ${Math.round(performance.now()-t0)}ms`;
 }
 
 /* ---------- export ---------- */
@@ -474,15 +602,15 @@ $('dlSvg').onclick = () => {
 /* ---------- presets ---------- */
 const PRESETS = {
   // the house look, and what the tab opens on
-  archadia: {mode:'all', edge:100, core:63, solid:37, grad:26, graddir:'lr', outw:100,
-             spray:165, swirl:52, scale:19, ink:247, grain:43, dotpx:3, n:900,
-             dx:44, dy:-2, seed:412, inkc:'#fff278', bgc:'#403b12'},
+  archadia: {core:63, solid:56, grad:85, graddir:'lr', outw:72,
+             spray:255, swirl:31, scale:19, ink:247, grain:43, dotpx:4, n:900,
+             dx:104, dy:-21, seed:412, inkc:'#fff278', bgc:'#403b12'},
   // dots trace the contour of the form and the interior stays open
-  contour:  {mode:'all', edge:100, core:0, solid:0,  grad:30, outw:100, spray:70,  swirl:120,
+  contour:  {core:0, solid:0,  grad:30, outw:100, spray:70,  swirl:120,
              scale:40, ink:70,  grain:55, dotpx:2, n:600, dx:0,  dy:0,
              inkc:'#fff278', bgc:'#403b12'},   // the studio's yellow on dark olive
   // the letterform reads solid, with spray coming off it
-  wordmark: {mode:'all', edge:12, core:0, solid:45, grad:65, outw:60,  spray:127, swirl:160,
+  wordmark: {core:0, solid:45, grad:65, outw:60,  spray:127, swirl:160,
              scale:59, ink:163, grain:41, dotpx:2, n:900, dx:7,  dy:32,
              inkc:'#181818', bgc:'#ffffff'}
 };
@@ -526,7 +654,7 @@ $('src').addEventListener('change', () => {
   logoRows();
   if($('src').value === 'image' && !IMG) $('imgFile').click();
 });
-const readouts = {n:'vN',spray:'vSpray',swirl:'vSwirl',scale:'vScale',dx:'vDx',dy:'vDy',edge:'vEdge',core:'vCore',ink:'vInk',grain:'vGrain',dotpx:'vDotpx',outw:'vOut',solid:'vSolid',grad:'vGrad',wide:'vWide',track:'vTrack',thr:'vThr',pad:'vPad'};
+const readouts = {n:'vN',spray:'vSpray',swirl:'vSwirl',scale:'vScale',dx:'vDx',dy:'vDy',core:'vCore',ink:'vInk',grain:'vGrain',dotpx:'vDotpx',outw:'vOut',solid:'vSolid',grad:'vGrad',wide:'vWide',track:'vTrack',thr:'vThr',pad:'vPad'};
 function syncLabels(){ for(const k in readouts) $(readouts[k]).textContent = $(k).value; markSwatches(); }
 
 // Colour off the same fixed palette as the Design tab, read from its swatches
@@ -568,7 +696,7 @@ async function go(){
   try { await document.fonts.load(`100px "${fam}"`, 'ARCHADIO'); } catch(e){}
   render();
 }
-Object.keys(readouts).concat(['word','layout','face','mode','src','imgink','graddir','seed']).forEach(id => $(id).addEventListener('input', queue));
+Object.keys(readouts).concat(['word','layout','face','src','imgink','graddir','seed']).forEach(id => $(id).addEventListener('input', queue));
 $('preset').onchange = ev => applyPreset(ev.target.value);
 $('rand').onclick = () => { $('seed').value = Math.floor(Math.random()*1000); queue(); };
 $('seedDown').onclick = () => { $('seed').value = Math.max(0, +$('seed').value - 1); queue(); };
@@ -727,15 +855,232 @@ function disintegration(M){
   DIS = {last: LAST, flare: M.flare, items};
   return DIS;
 }
+// Breakup: the clean letters turning into the finished logo, one way. Every
+// mark is drawn at full strength the whole time — nothing dims — so the word
+// never washes out on the way. Three kinds of dot:
+//   kept  — in the letters and in the logo: eases the hair's breadth between
+//           its clean cell and its place in the logo;
+//   spray — in the logo, outside the letters: a real dot of the letter lifts
+//           off where the current left it and travels out along that current
+//           to land on its own mark, so the spray is seen peeling off;
+//   gone  — in the letters but not the logo, with no spray left to become:
+//           shrinks away where it is, so the letter erodes rather than fades.
+let BU = null;
+function breakupPlan(M){
+  if(BU && BU.last === LAST && BU.flare === M.flare) return BU;
+  const {W, H, mask, cw, ch, dot, flowAt, gradAt, spray} = LAST;
+  const g = geometry(), R = g.R;
+  const end = new Map();
+  g.dots((x, y, r) => end.set(Math.min(ch - 1, (y/dot)|0)*cw + Math.min(cw - 1, (x/dot)|0), [x, y, r]));
+  const inside = (x, y) => {
+    const xi = x|0, yi = y|0;
+    return xi >= 0 && yi >= 0 && xi < W && yi < H && mask[yi*W + xi] === 1;
+  };
+  const items = [], lost = [], spr = [];
+  for(let cy=0; cy<ch; cy++){
+    for(let cx=0; cx<cw; cx++){
+      const px = cx*dot + dot/2, py = cy*dot + dot/2;
+      let hits = 0;
+      for(const [ox, oy] of [[0,0],[-0.3,-0.3],[0.3,-0.3],[-0.3,0.3],[0.3,0.3]]) hits += inside(px + ox*dot, py + oy*dot);
+      const d = end.get(cy*cw + cx);
+      if(hits >= 3 && d) items.push({kind:'kept', path:[[px, py], [d[0], d[1]]], r0:R, r1:d[2]});
+      else if(hits >= 3) lost.push([px, py]);
+      else if(d) spr.push(d);
+    }
+  }
+  // the letter's own dots, bucketed so each spray dot can claim the nearest
+  const B = 16, bw = Math.ceil(W/B), bh = Math.ceil(H/B);
+  const buckets = Array.from({length: bw*bh}, () => []);
+  lost.forEach(([x, y], i) => buckets[Math.min(bh - 1, (y/B)|0)*bw + Math.min(bw - 1, (x/B)|0)].push(i));
+  const used = new Uint8Array(lost.length);
+  const nearest = (x, y) => {
+    const bx = Math.max(0, Math.min(bw - 1, (x/B)|0)), by = Math.max(0, Math.min(bh - 1, (y/B)|0));
+    for(let ring=0; ring<=12; ring++){
+      let best = -1, bd = Infinity;
+      for(let yy=by-ring; yy<=by+ring; yy++){
+        if(yy < 0 || yy >= bh) continue;
+        for(let xx=bx-ring; xx<=bx+ring; xx++){
+          if(xx < 0 || xx >= bw || (Math.abs(xx - bx) < ring && Math.abs(yy - by) < ring)) continue;
+          for(const i of buckets[yy*bw + xx]){
+            if(used[i]) continue;
+            const d2 = (lost[i][0] - x)**2 + (lost[i][1] - y)**2;
+            if(d2 < bd){ bd = d2; best = i; }
+          }
+        }
+      }
+      if(best >= 0) return best;
+    }
+    return -1;
+  };
+  // each spray dot, followed back up its current to where it left the letter
+  const v = [0, 0];
+  const reach = Math.max(40, spray*0.8) * (0.6 + M.flare) * 1.5;
+  spr.sort((a, b) => h01(a[0]*7 + a[1]*13, 3) - h01(b[0]*7 + b[1]*13, 3));   // fair turns, not a scan
+  for(const s of spr){
+    let x = s[0], y = s[1];
+    const pts = [[x, y]];
+    for(let k=0; k<16 && !inside(x, y); k++){
+      flowAt(x, y, v);
+      x -= v[0]*reach/16; y -= v[1]*reach/16;
+      pts.push([x, y]);
+    }
+    pts.reverse();                                  // now from the letter out to the mark
+    const i = nearest(pts[0][0], pts[0][1]);
+    if(i >= 0){ used[i] = 1; pts.unshift(lost[i]); }
+    if(pts.length < 2) pts.push(pts[0]);           // already sits in the letter
+    // with no letter dot left to give, it grows from nothing as it travels,
+    // rather than waiting in the open before the letters have broken at all
+    items.push({kind:'spray', path:pts, r0: i >= 0 ? R : 0, r1:s[2]});
+  }
+  lost.forEach((p, i) => { if(!used[i]) items.push({kind:'gone', path:[p, p], r0:R, r1:0}); });
+  // the distressed end goes first and the front eats in by patches
+  items.forEach((it, i) => {
+    const [sx, sy] = it.path[0];
+    it.delay = Math.min(1, (1 - gradAt(sx, sy))*0.6 + vnoise(sx*0.006, sy*0.006)*0.3 + h01(i, 11)*0.1);
+    it.i = i;
+  });
+  BU = {last: LAST, flare: M.flare, items};
+  return BU;
+}
+
 function along(path, e){
   if(path.length === 2) return [path[0][0] + (path[1][0] - path[0][0])*e, path[0][1] + (path[1][1] - path[0][1])*e];
   const f = e*(path.length - 1), k = Math.min(path.length - 2, f|0), u = f - k;
   return [path[k][0] + (path[k+1][0] - path[k][0])*u, path[k][1] + (path[k+1][1] - path[k][1])*u];
 }
 
+/* ---------- short logo animations ----------
+   One-shot reveals for putting the logo on screen: each runs in seconds, not
+   steps, so it is the same length at any frame rate and only gets smoother as
+   the rate goes up. Every one lands on the finished logo inside 3s and holds
+   there; played, it waits a moment and goes again. Amount is the stagger —
+   low, everything moves together; high, it travels across the mark. */
+export const INTROS = {
+  bloom:    {D: 2.2},   // dots swell open from the heart outwards
+  sweep:    {D: 2.0},   // rises into place as a front passes across
+  converge: {D: 2.6},   // flies in along the spray's current and lands
+  focus:    {D: 2.2},   // soft and oversized, pulled into sharp focus
+  ripple:   {D: 1.8},   // the finished logo, a single ring passing through
+};
+const PAUSE = 1.2;     // between plays in the preview; after the 3s mark in a recording
+const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
+const outCubic = (u) => 1 - Math.pow(1 - u, 3);
+const outQuart = (u) => 1 - Math.pow(1 - u, 4);
+const inOutCubic = (u) => u < 0.5 ? 4*u*u*u : 1 - Math.pow(-2*u + 2, 3)/2;
+const inOutSine = (u) => 0.5 - 0.5*Math.cos(Math.PI*u);
+const outBack = (u, s = 1.4) => 1 + (s + 1)*Math.pow(u - 1, 3) + s*Math.pow(u - 1, 2);
+
+let IN = null;
+function introPlan(M){
+  const mo = motionDots(M);
+  if(IN && IN.mo === mo) return IN;
+  const {W, H, flowAt, dot} = LAST;
+  const dots = mo.dots;
+  let x0 = W, y0 = H, x1 = 0, y1 = 0;
+  for(const d of dots){ x0 = Math.min(x0, d.tx); x1 = Math.max(x1, d.tx); y0 = Math.min(y0, d.ty); y1 = Math.max(y1, d.ty); }
+  const cx = (x0 + x1)/2, cy = (y0 + y1)/2, maxR = Math.hypot(x1 - cx, y1 - cy) || 1;
+  const v = [0, 0], span = Math.max(1, x1 - x0);
+  for(const d of dots){
+    // where converge sets out from: back up the current and out from the middle
+    flowAt(d.tx, d.ty, v);
+    const fl = Math.hypot(v[0], v[1]) || 1;
+    const rx = d.tx - cx, ry = d.ty - cy, rl = Math.hypot(rx, ry) || 1;
+    let ux = v[0]/fl*0.6 + rx/rl*0.8, uy = v[1]/fl*0.6 + ry/rl*0.8;
+    const ul = Math.hypot(ux, uy) || 1;
+    const far = Math.max(W, H)*(0.12 + 0.28*h01(d.i, 61));
+    d.ox = d.tx + ux/ul*far; d.oy = d.ty + uy/ul*far;
+    d.dist = rl/maxR;
+    d.across = clamp01((d.tx - x0)/span*0.85 + vnoise(d.tx*0.01, d.ty*0.01)*0.15);
+  }
+  IN = {mo, dots, cx, cy, maxR, dot};
+  return IN;
+}
+
+function introFrame(n, M){
+  const I = INTROS[M.motion];
+  const fps = Math.max(1, M.fps), D = I.D;
+  const cyc = D + PAUSE, t = ((n/fps) % cyc + cyc) % cyc;
+  if(t >= D){ still(); return; }                  // landed: the logo itself
+  const {dots, cx, cy, maxR, dot} = introPlan(M);
+  // Amount is how much of the run the stagger takes up
+  const stag = 0.15 + 0.6*clamp01(M.amount);
+  const local = (delay) => clamp01((t - delay*stag*D)/(D*(1 - stag)));
+  const marks = [];
+  switch(M.motion){
+    case 'bloom':
+      for(const d of dots){
+        const u = local(d.delay);
+        if(u <= 0) continue;
+        marks.push([d.tx, d.ty, d.r*outBack(u, 1.6), 1]);
+      }
+      break;
+    case 'sweep':
+      for(const d of dots){
+        const u = local(d.across);
+        if(u <= 0) continue;
+        const e = outCubic(u);
+        marks.push([d.tx, d.ty + (1 - e)*dot*4, d.r*outBack(u, 1.2), clamp01(u*2.5)]);
+      }
+      break;
+    case 'converge':
+      for(const d of dots){
+        const u = local(h01(d.i, 71)*0.55 + d.delay*0.45);
+        if(u <= 0) continue;
+        const e = outQuart(u);
+        marks.push([d.ox + (d.tx - d.ox)*e, d.oy + (d.ty - d.oy)*e, d.r*(0.35 + 0.65*outCubic(u)), clamp01(u*3)]);
+      }
+      break;
+    case 'focus':
+      for(const d of dots){
+        // the solid letters sharpen first, the spray after
+        const e = inOutCubic(local((1 - d.dens)*0.6 + h01(d.i, 83)*0.4));
+        const k = 1 + 0.1*(1 - e);
+        marks.push([cx + (d.tx - cx)*k, cy + (d.ty - cy)*k, d.r*(1 + 1.8*(1 - e)), 0.15 + 0.85*e]);
+      }
+      break;
+    case 'ripple': {
+      const band = maxR*(0.12 + 0.25*clamp01(M.amount));
+      const R = -band + (maxR + band*2)*inOutSine(t/D);
+      for(const d of dots){
+        const dd = d.dist*maxR, w = Math.exp(-(((dd - R)/band)**2));
+        const rl = dd || 1;
+        const push = w*dot*1.4;
+        marks.push([d.tx + (d.tx - cx)/rl*push, d.ty + (d.ty - cy)/rl*push, d.r*(1 + 0.8*w), 1]);
+      }
+      break;
+    }
+  }
+  drawMarks(marks);
+}
+
 // One frame of motion M (the lace's own settings object) onto the preview.
 export function frame(n, M){
   if(!LAST) return;
+  if(INTROS[M.motion]){ introFrame(n, M); return; }
+  if(M.motion === 'breakup'){
+    const {items} = breakupPlan(M);
+    const fps = Math.max(1, M.fps);
+    const steps = Math.max(2, Math.round(M.steps));
+    const lag = Math.round(M.lag * fps);
+    const hold = Math.max(1, Math.round((0.4 + M.amount*3)*fps));
+    const run = steps + lag, j = Math.min(run, Math.max(0, n - hold));
+    if(j >= run){ still(); return; }            // lands on the logo itself, and stays
+    const at = (x) => Math.max(0, Math.min(steps, x))/steps;
+    const p0 = at(j), p1 = at(j - lag), S = 0.55;
+    const marks = [];
+    for(const it of items){
+      const p = lag > 0 && h01(it.i, 97) < 0.5 ? p1 : p0;
+      const raw = Math.max(0, Math.min(1, (p - it.delay*S)/(1 - S)));
+      // lift off gently, travel, settle gently
+      const e = raw < 0.5 ? 2*raw*raw : 1 - 2*(1 - raw)*(1 - raw);
+      const r = it.r0 + (it.r1 - it.r0)*e;
+      if(r < 0.25) continue;
+      const [x, y] = along(it.path, e);
+      marks.push([x, y, r, 1]);
+    }
+    drawMarks(marks);
+    return;
+  }
   if(M.motion === 'disintegrate'){
     const {items} = disintegration(M);
     const fps = Math.max(1, M.fps);
@@ -825,7 +1170,7 @@ function drawMarks(marks){
   if(!$('alpha').checked){ ctx.fillStyle = bgColour(); ctx.fillRect(0, 0, W, H); }
   ctx.fillStyle = inkColour();
   // fading dots are drawn in a few strengths, one path each
-  const LV = 6, paths = Array.from({length: LV + 1}, () => new Path2D());
+  const LV = 16, paths = Array.from({length: LV + 1}, () => new Path2D());
   for(const [x, y, r, a] of marks){
     const p = paths[Math.round(a*LV)];
     p.moveTo(x + r, y); p.arc(x, y, r, 0, Math.PI*2);
