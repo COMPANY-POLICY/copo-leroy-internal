@@ -324,13 +324,8 @@
       <option value="weight">faint parts appear first</option>
       <option value="breathe">some stitches fade in and out</option>
       <option value="morph">one picture into the next</option>
-      <option value="breakup">clean letters break apart, and stay</option>
-      <option value="disintegrate">letters break apart, then return</option>
-      <option value="bloom">intro: swells open from the heart (2.2s)</option>
-      <option value="sweep">intro: rises in across the mark (2s)</option>
-      <option value="converge">intro: flies in and lands (2.6s)</option>
-      <option value="focus">intro: pulls into focus (2.2s)</option>
-      <option value="ripple">sting: one ripple through the logo (1.8s)</option>
+      <option value="breakup">logo: fade</option>
+      <option value="converge">logo: fly in</option>
     </select></label>
     <label><select id="transition">
       <option value="contract">nearest stitch first</option>
@@ -1276,25 +1271,24 @@ function frameAt(n) {
 
 // motions the lace has nothing to play: they need the clean letters, or are
 // the logo's short reveals
-const LOGO_ONLY = ["disintegrate", "breakup", "bloom", "sweep", "converge", "focus", "ripple"];
-const INTRO = ["bloom", "sweep", "converge", "focus", "ripple"];
+// The logo has just these two, and none of the lace's.
+const LOGO_ONLY = ["breakup", "converge"];
+const INTRO = ["converge"];
 // Offset is in seconds, so it holds its length when the frame rate changes
 const lagFrames = () => Math.round(S.lag * Math.max(1, S.fps));
 // only the motions that walk stitches in have a second wave to hold back
 function motionRows() {
   // the logo is a single piece, so there is no series for it to morph through
   const logo = target === "logo";
-  const morph = $("motion").querySelector('[value="morph"]');
-  morph.hidden = morph.disabled = logo;
-  if (logo && S.motion === "morph") { S.motion = "branch"; $("motion").value = "branch"; amountLabel(); }
-  // and disintegrate is the logo's own: the lace has no clean version to break from
-  for (const v of LOGO_ONLY) {
-    const dis = $("motion").querySelector(`[value="${v}"]`);
-    dis.hidden = dis.disabled = !logo;
+  // each piece shows only its own motions: the logo its two, the lace the rest
+  for (const opt of $("motion").options) {
+    const mine = LOGO_ONLY.includes(opt.value) === logo;
+    opt.hidden = opt.disabled = !mine;
   }
-  if (!logo && LOGO_ONLY.includes(S.motion)) { S.motion = "branch"; $("motion").value = "branch"; amountLabel(); }
+  const fallback = logo ? "breakup" : "branch";
+  if (LOGO_ONLY.includes(S.motion) !== logo) { S.motion = fallback; $("motion").value = fallback; amountLabel(); }
   for (const id of ["morphRow", "seqList"]) $(id).hidden = logo;
-  $("lagRow").hidden = !["branch", "gather", "morph", "disintegrate", "breakup"].includes(S.motion);
+  $("lagRow").hidden = !["branch", "gather", "morph", "breakup"].includes(S.motion);
 }
 
 function frameFor(n) {
@@ -1567,7 +1561,7 @@ $("source").addEventListener("change", (e) => {
 $("read").addEventListener("change", (e) => { S.read = e.target.value; build(); writeHash(); });
 // Amount means different things per mode, so the label says which
 function amountLabel() {
-  $("amountLabel").innerHTML = S.motion === "morph" || S.motion === "disintegrate" || S.motion === "breakup"
+  $("amountLabel").innerHTML = S.motion === "morph" || S.motion === "breakup"
     ? `Hold each <b id="v-amount">${(0.4 + S.amount * 3).toFixed(1)}s</b>`
     : INTRO.includes(S.motion) ? `Stagger <b id="v-amount">${S.amount.toFixed(2)}</b>`
     : `Amount <b id="v-amount">${S.amount.toFixed(2)}</b>`;
