@@ -355,9 +355,7 @@
     <div id="seqList"></div>
     <div class="row" style="margin-top:6px">
       <button id="play">Play</button>
-      <button class="record" data-secs="3">Record 3s</button>
-      <button class="record" data-secs="5">Record 5s</button>
-      <button class="record" data-secs="10">Record 10s</button>
+      <button class="record" data-secs="10">Record</button>
     </div>
 
     </div>
@@ -1671,7 +1669,7 @@ for (const recBtn of document.querySelectorAll("button.record")) recBtn.addEvent
   } catch (err) {
     alert(`The recording did not work: ${err.message || err}.`);
   } finally {
-    btn.textContent = `Record ${secs}s`;
+    btn.textContent = "Record";
     btn.dataset.on = "false";
     if (wasPlaying) startMotion();
     else stopMotion();

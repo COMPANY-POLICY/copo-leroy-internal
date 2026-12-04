@@ -41,7 +41,7 @@ it. `Save PNG` and `Save SVG` export it.
 ### Motion — animation
 
 Animates the lace or the logo, whichever tab you came from. `Play` previews it;
-`Record 5s` and `Record 10s` save an mp4.
+`Record` saves a 10-second mp4.
 
 - **Lace:** grows from the centre, stitches move into place, faint parts appear
   first, stitches fade in and out, or one image dissolves into the next.
