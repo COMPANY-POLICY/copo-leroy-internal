@@ -266,13 +266,13 @@ function render(){
   const WIDE   = +$('wide').value/100;
   const FILL   = 1;   // set as large as it comes; fitInk brings it inside the margin
   const TRACK  = +$('track').value;
-  const ALIGN  = $('align').value;
+  const ALIGN  = 'center';
   const MODE   = 'all';                    // letters and escaping spray, over the full field
   const OUTW   = +$('outw').value/100;     // how strongly the escaped cloud reads
   const SOLID  = +$('solid').value/100;    // lifts ink inside the shape toward solid
   const GRAD   = +$('grad').value/100;     // how hard the distress ramps across the piece
   const GDIR   = $('graddir').value;
-  const layout = $('layout').value;
+  const layout = 'row';                    // always the horizontal banner
   SEED = +$('seed').value + 1; rs = SEED*2654435761 | 1;
 
   const useImg = $('src').value === 'image' && IMG;
@@ -634,15 +634,6 @@ function logoRows(){
   const kind = $('src').value;
   for(const el of document.querySelectorAll('#tab-logo [data-for]'))
     el.hidden = el.dataset.for !== kind;
-  $('alignRow').hidden = $('layout').value !== 'stack'; // a banner is always centred
-}
-$('layout').addEventListener('change', logoRows);
-for(const b of $('alignBtns').children){
-  b.onclick = () => {
-    $('align').value = b.dataset.align;
-    for(const o of $('alignBtns').children) o.dataset.on = String(o === b);
-    queue();
-  };
 }
 $('upload').onclick = () => $('imgFile').click();
 // choosing the image source with nothing loaded asks for one straight away
@@ -692,7 +683,7 @@ async function go(){
   try { await document.fonts.load(`100px "${fam}"`, 'ARCHADIO'); } catch(e){}
   render();
 }
-Object.keys(readouts).concat(['word','layout','face','src','imgink','graddir','seed']).forEach(id => $(id).addEventListener('input', queue));
+Object.keys(readouts).concat(['word','face','src','imgink','graddir','seed']).forEach(id => $(id).addEventListener('input', queue));
 $('preset').onchange = ev => applyPreset(ev.target.value);
 $('rand').onclick = () => { $('seed').value = Math.floor(Math.random()*1000); queue(); };
 $('seedDown').onclick = () => { $('seed').value = Math.max(0, +$('seed').value - 1); queue(); };
